@@ -7,6 +7,7 @@ package structure and tests do not establish production completeness.
 | Guide | Purpose |
 | --- | --- |
 | [Waves](WAVES.md) | Separate ERA5 height, mean period, FROM direction and derived sea state; conservative native support and UTC reductions |
+| [USGS wave input lineage](WAVES_USGS_INPUTS.md) | Author-code trace, missing MATLAB coordinate companion, identified DEM families and release-specific qualifications |
 | [Regional Waves pipelines](WAVES_REGIONAL.md) | Separate SSC nowcasts, gated USGS nearshore history, native/daily support, checkpointed acquisition and actual execution status |
 | [Higher-resolution wave sources](WAVE_SOURCES.md) | Dated Salish Sea archive investigation, native metadata checks, source gaps and proposed qualification |
 | [Regional gap history](REGIONAL_GAP_HISTORY.md) | Monthly hourly salinity/current subsets, independent checkpoints and bounded source eviction |

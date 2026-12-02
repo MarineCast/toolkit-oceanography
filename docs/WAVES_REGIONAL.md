@@ -1,5 +1,10 @@
 # Source-specific regional Waves pipelines
 
+**Current scope — 2026-11-02:** the user deferred USGS. Preserve ERA5 and continue
+the existing SalishSeaCast backfill, including unsupported-date/cell nulls. USGS
+research and its publication gate remain available as historical evidence, with
+no further USGS acquisition or author contact in the current scope.
+
 Implementation contract, authorized 2026-11-01. Qualification and full production
 are distinct stages; execution evidence is added only after actual checks.
 Existing ERA5 Waves and independently owned ocean products remain unchanged.
@@ -232,3 +237,17 @@ rule or lookup. Unsupported support remains null. The SSC worker remains queued
 behind the existing acquisition owner. Evidence and the bounded read-only replay
 are retained locally at `Reports/oceanography-waves-bathymetry-2026-11-02/`.
 This was source/document qualification; pipeline code and datasets were unchanged.
+
+
+## Original USGS input trace — 2026-11-02
+
+The subsequent author-code investigation identified the actual county MATLAB
+input names and the older King/Pierce file containing both effective and original
+coordinates. The [USGS input/provenance guide](WAVES_USGS_INPUTS.md) pins the public
+processing code, identifies the referenced CoNED/NOAA/GEBCO source families and
+records station-order and San Juan depth questions. The inspected public source
+repositories/release do not supply the needed coordinate companion. A prepared
+coordinate-only request can obtain the association for 2,990 released station
+records; no external message has been sent. USGS publication stays gated.
+SSC has separately passed its complete first native-day check and started its
+existing backfill; the earlier queued state is historical, not its current status.

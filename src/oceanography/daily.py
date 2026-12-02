@@ -135,24 +135,67 @@ def validate_frame(frame,spec,dates,cells):
     if metric=='sst_c' and not values.between(-3,45).all(): raise ValueError('SST range')
     if metric!='sst_c' and not (values>0).all(): raise ValueError('Chlorophyll range')
 
-def recover(output,work):
-    journal=work/'publication.json'
-    if journal.exists():
-        record=json.loads(journal.read_text()); backup=Path(record['backup'])
-        if not output.exists() and backup.exists(): os.replace(backup,output)
-        if record['state']!='complete':
-            record['state']='recovered'; write_json(journal,record)
+def publication_journal(output, work):
+    key = hashlib.sha256(os.fsencode(output.resolve())).hexdigest()
+    return work / f'publication-{key}.json'
+
+
+def save_transaction(journal, record):
+    # Stage and rename so an interruption leaves a readable transaction record.
+    temporary = journal.with_suffix('.tmp')
+    write_json(temporary, record)
+    os.replace(temporary, journal)
+
+
+def recover(output, work):
+    journal = publication_journal(output, work)
+    if not journal.exists():
+        journal = work / 'publication.json'  # Existing shared journal from older releases.
+    if not journal.exists():
+        return
+    record = json.loads(journal.read_text())
+    if record['state'] != 'prepared':
+        return
+    if not record.get('output'):
+        raise ValueError('Interrupted publication has no recorded destination')
+    if Path(record['output']).resolve() != output.resolve():
+        return
+    backup = Path(record['backup'])
+    if not output.exists() and backup.exists():
+        os.replace(backup, output)
+    record['state'] = 'recovered'
+    save_transaction(journal, record)
+
+
+def check_satellite_destination(output, study, evidence, dates):
+    if not output.exists() or (output.is_dir() and not any(output.iterdir())):
+        return
+    expected = {name: f'{name}-r{spec["resolution"]}-daily.parquet' for name, spec in SOURCES.items()}
+    if not output.is_dir() or {p.name for p in output.iterdir()} != {'catalog.json', *expected.values()}:
+        raise ValueError('Choose a dedicated satellite output directory; existing contents are preserved')
+    old = json.loads((output / 'catalog.json').read_text())
+    products = old.get('products', [])
+    if (old.get('schema_version') != 1 or old.get('domain') != 'oceanography'
+            or old.get('study_id') != study['study_id']
+            or old.get('study_revision') != study['domain']['revision']
+            or old.get('study', {}).get('study_sha256') != evidence.get('study_sha256')
+            or len(products) != len(expected) or {p['id']: p['path'] for p in products} != expected):
+        raise ValueError('Existing satellite catalog has incompatible study or products')
+    for entry in [old, *products]:
+        if not dates[0] <= dt.date.fromisoformat(entry['date_start']) <= dt.date.fromisoformat(entry['date_end']) <= dates[-1]:
+            raise ValueError('Satellite replacement must cover the retained date range')
+
 
 def publish(stage,output,work):
     backup=work/('previous-'+uuid.uuid4().hex)
-    journal=work/'publication.json'
-    write_json(journal,{'state':'prepared','backup':str(backup),'stage':str(stage),'output':str(output)})
+    journal=publication_journal(output, work)
+    save_transaction(journal,{'state':'prepared','backup':str(backup),'stage':str(stage),'output':str(output)})
     if output.exists(): os.replace(output,backup)
     try: os.replace(stage,output)
     except BaseException:
         if backup.exists(): os.replace(backup,output)
         raise
-    write_json(journal,{'state':'complete','backup':str(backup),'output':str(output)})
+    save_transaction(journal,{'state':'complete','backup':str(backup),'output':str(output)})
 
 def run(study_path,output,cache_root,start,end,offline=False,preflight=False):
     study,members,evidence=study_inputs(study_path)
@@ -167,6 +210,7 @@ def run(study_path,output,cache_root,start,end,offline=False,preflight=False):
     with (work/'publication.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         recover(output,work)
+        check_satellite_destination(output, study, evidence, dates)
         stage=work/('stage-'+uuid.uuid4().hex); stage.mkdir()
         cache=Cache(cache_root,offline)
         catalog={'schema_version':1,'domain':'oceanography','study_id':study['study_id'],'study_revision':study['domain']['revision'],'date_start':str(dates[0]),'date_end':str(dates[-1]),'date_basis':'Native daily UTC source date label; MUR 09:00 UTC, MODIS 12:00 UTC. Not local-day aggregation.','method':'Cos(latitude)-weighted mean of valid native pixel centres assigned to each approved H3 water-reporting cell. No spatial or temporal filling by toolkit; no exact water/pixel area integration.','study':evidence,'code_sha256':sha(__file__),'products':[]}

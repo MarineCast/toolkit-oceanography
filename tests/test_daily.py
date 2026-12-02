@@ -71,7 +71,7 @@ def test_failed_publish_preserves_previous(tmp_path,monkeypatch):
 def test_recover_interrupted_directory_swap(tmp_path):
     work=tmp_path/'work'; work.mkdir(); backup=work/'previous'; backup.mkdir(); (backup/'old').write_text('old')
     output=tmp_path/'output'
-    (work/'publication.json').write_text(json.dumps({'state':'prepared','backup':str(backup)}))
+    (work/'publication.json').write_text(json.dumps({'state':'prepared','backup':str(backup),'output':str(output)}))
     recover(output,work)
     assert (output/'old').read_text()=='old'
 
@@ -82,3 +82,57 @@ def test_study_membership_tamper(tmp_path):
     config={'domain':{'status':'approved','revision':'v1'},'grid_registry':{'status':'validated','mask_revision':'v1','mask_relative_path':'mask','mask_sha256':sha(mask),'manifest_relative_path':'manifest','manifest_sha256':sha(manifest),'memberships':[{'resolution':5,'role':'water_reporting','relative_path':'cells','sha256':'bad'}]}}
     p=tmp_path/'study.json'; p.write_text(json.dumps(config))
     with pytest.raises(ValueError,match='Membership checksum'): study_inputs(p)
+
+
+def test_backup_is_scoped_to_its_interrupted_destination(tmp_path):
+    from oceanography.daily import publication_journal
+
+    work = tmp_path / 'work'
+    work.mkdir()
+    first, second = tmp_path / 'first', tmp_path / 'second'
+    first.mkdir()
+    (first / 'original').touch()
+    stage = tmp_path / 'stage'
+    stage.mkdir()
+    publish(stage, first, work)
+    journal = publication_journal(first, work)
+    record = json.loads(journal.read_text())
+    backup = Path(record['backup'])
+    first.rename(tmp_path / 'installed')
+    recover(first, work)
+    assert not first.exists() and backup.exists()
+    record['state'] = 'prepared'
+    journal.write_text(json.dumps(record))
+    recover(second, work)
+    assert not second.exists() and backup.exists()
+    second_stage = tmp_path / 'second-stage'
+    second_stage.mkdir()
+    publish(second_stage, second, work)
+    recover(first, work)
+    assert (first / 'original').is_file()
+
+
+def test_daily_refuses_displaced_products_and_truncated_history(tmp_path, monkeypatch):
+    from oceanography import daily
+
+    output = tmp_path / 'Data' / 'satellite'
+    output.mkdir(parents=True)
+    other = output / 'tide-events.parquet'
+    other.write_bytes(b'existing')
+    study = {'study_id': 'fixture', 'domain': {'revision': '1', 'bbox_wgs84': [-123.,48.,-122.99,48.01]}}
+    members = {spec['resolution']: source(tmp_path, name)[2] for name, spec in SOURCES.items()}
+    monkeypatch.setattr(daily, 'study_inputs', lambda _: (study, members, {}))
+    def run(start, end):
+        return daily.run(None, output, tmp_path / 'cache', start, end, offline=True)
+    with pytest.raises(ValueError, match='dedicated satellite'):
+        run('2024-07-01', '2024-07-01')
+    assert other.read_bytes() == b'existing'
+    other.rename(tmp_path / 'original-tide')
+    monkeypatch.setattr(daily, 'request_source', lambda cache, spec, day, bbox:
+        source(tmp_path, next(n for n, s in SOURCES.items() if s == spec), day.isoformat())[0])
+    run('2024-07-01', '2024-07-02')
+    before = {p.name: sha(p) for p in output.iterdir()}
+    with pytest.raises(ValueError, match='retained date range'):
+        run('2024-07-02', '2024-07-02')
+    assert {p.name: sha(p) for p in output.iterdir()} == before
+    run('2024-07-01', '2024-07-02')
